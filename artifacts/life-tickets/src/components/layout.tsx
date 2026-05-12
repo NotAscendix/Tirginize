@@ -33,7 +33,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       <header className="h-14 flex items-center justify-between px-6 border-b border-border/50 bg-card/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="flex items-center gap-2">
           <TicketIcon className="h-5 w-5 text-primary" />
-          <span className="font-serif font-bold text-lg text-foreground">Life Tickets</span>
+          <span className="font-serif font-bold text-lg text-foreground">Tirganize</span>
         </div>
         <Button
           variant="ghost"

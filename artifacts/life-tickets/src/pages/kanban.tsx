@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   useListTickets,
   useCreateTicket,
   useUpdateTicket,
   useDeleteTicket,
+  useGetTicket,
   getListTicketsQueryKey,
+  getGetTicketQueryKey,
   TicketInputCategory,
   TicketInputPriority,
 } from "@workspace/api-client-react";
@@ -14,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,8 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Link } from "wouter";
-import { Plus, ChevronRight, ChevronLeft, Trash2, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
+import { Plus, ChevronRight, ChevronLeft, Trash2, ChevronDown, ChevronUp, Save, CalendarDays, Tag, AlertTriangle } from "lucide-react";
 
 type Status = "To Do" | "In Progress" | "Done";
 
@@ -41,9 +43,9 @@ function sortTickets<T extends { priority: string; dueDate?: string | null }>(ti
 }
 
 const COLUMNS: { id: Status; label: string; color: string; headerBg: string }[] = [
-  { id: "To Do",      label: "TO DO",       color: "bg-slate-400",  headerBg: "bg-slate-50 dark:bg-slate-900/40" },
-  { id: "In Progress",label: "IN PROGRESS", color: "bg-amber-400",  headerBg: "bg-amber-50 dark:bg-amber-900/20" },
-  { id: "Done",       label: "DONE",        color: "bg-emerald-400",headerBg: "bg-emerald-50 dark:bg-emerald-900/20" },
+  { id: "To Do",       label: "TO DO",        color: "bg-slate-400",   headerBg: "bg-slate-50 dark:bg-slate-900/40" },
+  { id: "In Progress", label: "IN PROGRESS",  color: "bg-amber-400",   headerBg: "bg-amber-50 dark:bg-amber-900/20" },
+  { id: "Done",        label: "DONE",         color: "bg-emerald-400", headerBg: "bg-emerald-50 dark:bg-emerald-900/20" },
 ];
 
 const createTicketSchema = z.object({
@@ -64,6 +66,7 @@ export default function Kanban() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
   const [expandedColumns, setExpandedColumns] = useState<Record<Status, boolean>>({
     "To Do": false,
     "In Progress": false,
@@ -87,11 +90,7 @@ export default function Kanban() {
 
   const clearDone = () => {
     const done = tickets?.filter((t) => t.status === "Done") ?? [];
-    Promise.all(
-      done.map((t) =>
-        deleteTicket.mutateAsync({ id: t.id })
-      )
-    ).then(() => {
+    Promise.all(done.map((t) => deleteTicket.mutateAsync({ id: t.id }))).then(() => {
       invalidate();
       toast({ title: `Cleared ${done.length} done ticket${done.length !== 1 ? "s" : ""}` });
     });
@@ -106,9 +105,7 @@ export default function Kanban() {
         {COLUMNS.map((col) => (
           <div key={col.id} className="space-y-3">
             <Skeleton className="h-10 w-full rounded-lg" />
-            {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-28 w-full rounded-xl" />
-            ))}
+            {[1, 2, 3].map((i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}
           </div>
         ))}
       </div>
@@ -116,96 +113,105 @@ export default function Kanban() {
   }
 
   return (
-    <div className="flex flex-col h-full gap-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-serif font-bold text-foreground">Board</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {tickets?.filter((t) => t.status !== "Done").length ?? 0} active &middot;{" "}
-            {tickets?.filter((t) => t.status === "Done").length ?? 0} done
-          </p>
+    <>
+      <div className="flex flex-col h-full gap-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-serif font-bold text-foreground">Board</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {tickets?.filter((t) => t.status !== "Done").length ?? 0} active &middot;{" "}
+              {tickets?.filter((t) => t.status === "Done").length ?? 0} done
+            </p>
+          </div>
+          <CreateTicketDialog onCreated={invalidate} />
         </div>
-        <CreateTicketDialog onCreated={invalidate} />
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 flex-1 min-h-0">
-        {COLUMNS.map((col, colIdx) => {
-          const colTickets = sortTickets((tickets ?? []).filter((t) => t.status === col.id));
-          const isExpanded = expandedColumns[col.id];
-          const visible = isExpanded ? colTickets : colTickets.slice(0, 3);
-          const overflow = colTickets.length - 3;
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 flex-1 min-h-0">
+          {COLUMNS.map((col, colIdx) => {
+            const colTickets = sortTickets((tickets ?? []).filter((t) => t.status === col.id));
+            const isExpanded = expandedColumns[col.id];
+            const visible = isExpanded ? colTickets : colTickets.slice(0, 3);
+            const overflow = colTickets.length - 3;
 
-          return (
-            <div key={col.id} className="flex flex-col gap-2 min-h-0">
-              <div
-                className={`flex items-center justify-between px-3 py-2 rounded-lg ${col.headerBg} border border-border/50`}
-                data-testid={`column-header-${col.id.replace(/\s/g, "-").toLowerCase()}`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${col.color}`} />
-                  <span className="text-xs font-bold tracking-widest text-foreground/80 uppercase">
-                    {col.label}
-                  </span>
-                  <span className="text-xs font-medium text-muted-foreground bg-background/60 px-1.5 py-0.5 rounded-full border border-border/40">
-                    {colTickets.length}
-                  </span>
-                </div>
-                {col.id === "Done" && colTickets.length > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 text-xs text-muted-foreground hover:text-destructive px-2"
-                    onClick={clearDone}
-                    data-testid="button-clear-done"
-                  >
-                    <Trash2 className="h-3 w-3 mr-1" />
-                    Clear
-                  </Button>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-2 flex-1 overflow-y-auto">
-                {visible.length === 0 ? (
-                  <div className="flex items-center justify-center h-24 rounded-xl border border-dashed border-border/50 text-muted-foreground text-sm">
-                    Empty
+            return (
+              <div key={col.id} className="flex flex-col gap-2 min-h-0">
+                <div
+                  className={`flex items-center justify-between px-3 py-2 rounded-lg ${col.headerBg} border border-border/50`}
+                  data-testid={`column-header-${col.id.replace(/\s/g, "-").toLowerCase()}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2.5 h-2.5 rounded-full ${col.color}`} />
+                    <span className="text-xs font-bold tracking-widest text-foreground/80 uppercase">
+                      {col.label}
+                    </span>
+                    <span className="text-xs font-medium text-muted-foreground bg-background/60 px-1.5 py-0.5 rounded-full border border-border/40">
+                      {colTickets.length}
+                    </span>
                   </div>
-                ) : (
-                  visible.map((ticket) => (
-                    <TicketCard
-                      key={ticket.id}
-                      ticket={ticket}
-                      colIdx={colIdx}
-                      onMove={moveTicket}
-                    />
-                  ))
-                )}
+                  {col.id === "Done" && colTickets.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 text-xs text-muted-foreground hover:text-destructive px-2"
+                      onClick={clearDone}
+                      data-testid="button-clear-done"
+                    >
+                      <Trash2 className="h-3 w-3 mr-1" />
+                      Clear
+                    </Button>
+                  )}
+                </div>
 
-                {overflow > 0 && !isExpanded && (
-                  <button
-                    className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 px-2 py-1 transition-colors"
-                    onClick={() => toggleExpand(col.id)}
-                    data-testid={`button-expand-${col.id.replace(/\s/g, "-").toLowerCase()}`}
-                  >
-                    <ChevronDown className="h-3 w-3" />
-                    {overflow} more
-                  </button>
-                )}
-                {isExpanded && overflow > 0 && (
-                  <button
-                    className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 px-2 py-1 transition-colors"
-                    onClick={() => toggleExpand(col.id)}
-                    data-testid={`button-collapse-${col.id.replace(/\s/g, "-").toLowerCase()}`}
-                  >
-                    <ChevronUp className="h-3 w-3" />
-                    Show less
-                  </button>
-                )}
+                <div className="flex flex-col gap-2 flex-1 overflow-y-auto">
+                  {visible.length === 0 ? (
+                    <div className="flex items-center justify-center h-24 rounded-xl border border-dashed border-border/50 text-muted-foreground text-sm">
+                      Empty
+                    </div>
+                  ) : (
+                    visible.map((ticket) => (
+                      <TicketCard
+                        key={ticket.id}
+                        ticket={ticket}
+                        colIdx={colIdx}
+                        onMove={moveTicket}
+                        onOpen={setSelectedTicketId}
+                      />
+                    ))
+                  )}
+
+                  {overflow > 0 && !isExpanded && (
+                    <button
+                      className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 px-2 py-1 transition-colors"
+                      onClick={() => toggleExpand(col.id)}
+                      data-testid={`button-expand-${col.id.replace(/\s/g, "-").toLowerCase()}`}
+                    >
+                      <ChevronDown className="h-3 w-3" />
+                      {overflow} more
+                    </button>
+                  )}
+                  {isExpanded && overflow > 0 && (
+                    <button
+                      className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 px-2 py-1 transition-colors"
+                      onClick={() => toggleExpand(col.id)}
+                      data-testid={`button-collapse-${col.id.replace(/\s/g, "-").toLowerCase()}`}
+                    >
+                      <ChevronUp className="h-3 w-3" />
+                      Show less
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
-    </div>
+
+      <TicketSheet
+        ticketId={selectedTicketId}
+        onClose={() => setSelectedTicketId(null)}
+        onUpdated={invalidate}
+      />
+    </>
   );
 }
 
@@ -213,10 +219,12 @@ function TicketCard({
   ticket,
   colIdx,
   onMove,
+  onOpen,
 }: {
   ticket: { id: number; ticketId: string; title: string; priority: string; category: string; status: string; dueDate?: string | null };
   colIdx: number;
   onMove: (id: number, status: Status) => void;
+  onOpen: (id: number) => void;
 }) {
   const isOverdue =
     ticket.dueDate &&
@@ -232,7 +240,8 @@ function TicketCard({
 
   return (
     <div
-      className="group bg-card border border-border/60 rounded-xl p-3 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
+      className="group bg-card border border-border/60 rounded-xl p-3 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
+      onClick={() => onOpen(ticket.id)}
       data-testid={`card-ticket-${ticket.id}`}
     >
       <div className="flex items-start justify-between gap-2 mb-2">
@@ -242,13 +251,9 @@ function TicketCard({
             {ticket.ticketId}
           </span>
         </div>
-        <Link
-          href={`/tickets/${ticket.id}`}
-          className="flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-          data-testid={`link-ticket-detail-${ticket.id}`}
-        >
-          <ExternalLink className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
-        </Link>
+        <span className="text-[10px] text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
+          click to edit
+        </span>
       </div>
 
       <p className="text-sm font-medium text-foreground leading-snug mb-2 line-clamp-2">
@@ -272,7 +277,7 @@ function TicketCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1 flex-shrink-0">
+        <div className="flex items-center gap-1 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
           {colIdx > 0 && (
             <button
               className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
@@ -296,6 +301,160 @@ function TicketCard({
         </div>
       </div>
     </div>
+  );
+}
+
+function TicketSheet({
+  ticketId,
+  onClose,
+  onUpdated,
+}: {
+  ticketId: number | null;
+  onClose: () => void;
+  onUpdated: () => void;
+}) {
+  const { data: ticket, isLoading } = useGetTicket(ticketId ?? 0, {
+    query: { enabled: ticketId !== null, queryKey: getGetTicketQueryKey(ticketId ?? 0) },
+  });
+  const updateTicket = useUpdateTicket();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const [notes, setNotes] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (ticket) setNotes(ticket.notes ?? "");
+  }, [ticket?.id, ticket?.notes]);
+
+  const saveNotes = () => {
+    if (!ticketId) return;
+    updateTicket.mutate(
+      { id: ticketId, data: { notes: notes || null } },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getGetTicketQueryKey(ticketId) });
+          onUpdated();
+          setSaved(true);
+          setTimeout(() => setSaved(false), 2000);
+          toast({ title: "Notes saved" });
+        },
+        onError: () => toast({ title: "Failed to save notes", variant: "destructive" }),
+      }
+    );
+  };
+
+  const priorityColor =
+    ticket?.priority === "High"
+      ? "text-red-500"
+      : ticket?.priority === "Medium"
+      ? "text-amber-500"
+      : "text-slate-400";
+
+  const statusColor =
+    ticket?.status === "Done"
+      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+      : ticket?.status === "In Progress"
+      ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
+
+  const isOverdue =
+    ticket?.dueDate &&
+    ticket.status !== "Done" &&
+    new Date(ticket.dueDate) < new Date();
+
+  return (
+    <Sheet open={ticketId !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent className="w-full sm:max-w-md flex flex-col gap-0 p-0 overflow-y-auto">
+        {isLoading || !ticket ? (
+          <div className="p-6 space-y-4">
+            <Skeleton className="h-6 w-24" />
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-32 w-full" />
+          </div>
+        ) : (
+          <>
+            <SheetHeader className="px-6 pt-8 pb-4 border-b border-border/50">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-xs font-mono font-semibold text-muted-foreground bg-muted px-2 py-1 rounded">
+                  {ticket.ticketId}
+                </span>
+                <span className={`text-xs font-semibold px-2 py-1 rounded-full ${statusColor}`}>
+                  {ticket.status}
+                </span>
+              </div>
+              <SheetTitle className="font-serif text-xl leading-snug text-left pr-6">
+                {ticket.title}
+              </SheetTitle>
+            </SheetHeader>
+
+            <div className="px-6 py-4 space-y-5 flex-1">
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className={`h-4 w-4 flex-shrink-0 ${priorityColor}`} />
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-0.5">Priority</p>
+                    <p className={`font-semibold ${priorityColor}`}>{ticket.priority}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-0.5">Category</p>
+                    <p className="font-medium text-foreground">{ticket.category}</p>
+                  </div>
+                </div>
+                {ticket.dueDate && (
+                  <div className="flex items-center gap-2 col-span-2">
+                    <CalendarDays className={`h-4 w-4 flex-shrink-0 ${isOverdue ? "text-destructive" : "text-muted-foreground"}`} />
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-0.5">Due Date</p>
+                      <p className={`font-medium ${isOverdue ? "text-destructive" : "text-foreground"}`}>
+                        {new Date(ticket.dueDate).toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric", year: "numeric" })}
+                        {isOverdue && <span className="ml-2 text-xs font-normal">(overdue)</span>}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {ticket.description && (
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">Description</p>
+                  <p className="text-sm text-foreground/80 leading-relaxed">{ticket.description}</p>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Notes</p>
+                  <span className="text-[10px] text-muted-foreground">Click Save to keep changes</span>
+                </div>
+                <Textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Add notes, subtasks, or reminders..."
+                  rows={6}
+                  className="resize-none text-sm"
+                  data-testid="input-sheet-notes"
+                />
+              </div>
+
+              <Button
+                onClick={saveNotes}
+                disabled={updateTicket.isPending}
+                className="w-full gap-2"
+                variant={saved ? "outline" : "default"}
+                data-testid="button-save-notes"
+              >
+                <Save className="h-4 w-4" />
+                {updateTicket.isPending ? "Saving..." : saved ? "Saved!" : "Save Notes"}
+              </Button>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
