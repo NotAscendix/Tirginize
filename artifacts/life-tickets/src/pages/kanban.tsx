@@ -26,6 +26,20 @@ import { Plus, ChevronRight, ChevronLeft, Trash2, ChevronDown, ChevronUp, Extern
 
 type Status = "To Do" | "In Progress" | "Done";
 
+const PRIORITY_ORDER: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+
+function sortTickets<T extends { priority: string; dueDate?: string | null }>(tickets: T[]): T[] {
+  return [...tickets].sort((a, b) => {
+    const pa = PRIORITY_ORDER[a.priority] ?? 2;
+    const pb = PRIORITY_ORDER[b.priority] ?? 2;
+    if (pa !== pb) return pa - pb;
+    if (a.dueDate && b.dueDate) return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    if (a.dueDate) return -1;
+    if (b.dueDate) return 1;
+    return 0;
+  });
+}
+
 const COLUMNS: { id: Status; label: string; color: string; headerBg: string }[] = [
   { id: "To Do",      label: "TO DO",       color: "bg-slate-400",  headerBg: "bg-slate-50 dark:bg-slate-900/40" },
   { id: "In Progress",label: "IN PROGRESS", color: "bg-amber-400",  headerBg: "bg-amber-50 dark:bg-amber-900/20" },
@@ -116,7 +130,7 @@ export default function Kanban() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 flex-1 min-h-0">
         {COLUMNS.map((col, colIdx) => {
-          const colTickets = (tickets ?? []).filter((t) => t.status === col.id);
+          const colTickets = sortTickets((tickets ?? []).filter((t) => t.status === col.id));
           const isExpanded = expandedColumns[col.id];
           const visible = isExpanded ? colTickets : colTickets.slice(0, 3);
           const overflow = colTickets.length - 3;
