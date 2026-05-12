@@ -3,8 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/layout";
-import Dashboard from "@/pages/dashboard";
-import Tickets from "@/pages/tickets";
+import Kanban from "@/pages/kanban";
 import TicketDetail from "@/pages/ticket-detail";
 import NotFound from "@/pages/not-found";
 
@@ -20,8 +19,7 @@ const queryClient = new QueryClient({
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/tickets" component={Tickets} />
+      <Route path="/" component={Kanban} />
       <Route path="/tickets/:id" component={TicketDetail} />
       <Route component={NotFound} />
     </Switch>
