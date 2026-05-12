@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "5p3DKIVMfBdvPO6XnBTHG"
+uri = "file://tirganize.zip"
+type = "unspecified"
+title = "Tirganize — Full Project Source"
